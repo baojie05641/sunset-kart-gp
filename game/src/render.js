@@ -1,11 +1,7 @@
-// render.js — draws the world: sunset sky with a striped sun, layered mountains, the pseudo-3D road with red/white rumbles and a chequered finish, palms/pines/billboards/grandstands, glowing item crates, coin arcs, boost pads, oil, bubbles, particles and eight detailed karts (shadow, spoiler, helmet, exhaust flames, name plates).
+// render.js — draws the world for all three circuits: themed sky (striped sunset sun / neon night skyline + moon / snowy peaks + falling snow), the pseudo-3D road with themed rumbles and a chequered finish, palms, neon towers, snow pines, billboards and grandstands, glowing item crates, coin arcs, boost pads, oil, bubbles, particles and twelve detailed karts (shadow, spoiler, helmet, exhaust flames, name plates).
 import { W, H, SEG, ROAD_W, CAM_H, CAM_DEPTH, PLAYER_Z, DRAW, FOG, clamp, lerp } from './config.js';
 
-const COLORS = {
-  light: { road: '#606473', grass: '#47b357', rumble: '#e33f4e', lane: '#ffe9a8' },
-  dark:  { road: '#585c6a', grass: '#3da34c', rumble: '#f4f1e6', lane: null },
-  fog: 'rgba(255,150,90,',
-};
+let COLORS = null; // set from track.theme.colors each frame
 
 function project(p, camX, camY, camZ) {
   p.camera.x = (p.world.x || 0) - camX;
@@ -28,6 +24,7 @@ function rr(ctx, x, y, w, h, r) {
 }
 
 export function renderWorld(ctx, race, track, time) {
+  COLORS = track.theme.colors;
   const position = race.positionZ;
   const baseSeg = track.segments[Math.floor(position / SEG) % track.N];
   const basePct = (position % SEG) / SEG;
@@ -59,7 +56,7 @@ export function renderWorld(ctx, race, track, time) {
   // ---- entities, far to near ----
   const ents = [];
   const rel = (dist) => { const L = track.trackLength; return (((dist - race.playerDist) % L) + L) % L; };
-  for (const k of race.karts) { const r = rel(k.dist); if (r < DRAW * SEG) ents.push({ kind: 'kart', r, dist: k.dist, x: k.x, k }); }
+  if (race.mode !== 'title') for (const k of race.karts) { const r = rel(k.dist); if (r < DRAW * SEG) ents.push({ kind: 'kart', r, dist: k.dist, x: k.x, k }); }
   for (const c of track.crates) if (c.taken <= 0) { const d = c.seg * SEG; const r = rel(d); if (r < DRAW * SEG) ents.push({ kind: 'crate', r, dist: d, x: c.x }); }
   for (const c of track.coins) if (c.taken <= 0) { const d = c.seg * SEG; const r = rel(d); if (r < DRAW * SEG) ents.push({ kind: 'coin', r, dist: d, x: c.x }); }
   for (const o of race.oils) { const r = rel(o.dist); if (r < DRAW * SEG) ents.push({ kind: 'oil', r, dist: o.dist, x: o.x }); }
@@ -73,7 +70,7 @@ export function renderWorld(ctx, race, track, time) {
   ents.sort((a, b) => b.r - a.r);
   for (const e of ents) drawEntity(ctx, race, track, e, time);
 
-  drawPlayerKart(ctx, race, time);
+  if (race.mode !== 'title' && !race.cup?.done) drawPlayerKart(ctx, race, time);
   if (race.boostT > 0) drawSpeedLines(ctx, time);
   ctx.restore();
 }
@@ -123,6 +120,8 @@ function drawChequers(ctx, x1, y1, w1, x2, y2, w2) {
 }
 
 function drawSky(ctx, race, time) {
+  if (race.track.id === 'neon') return drawNightSky(ctx, race, time);
+  if (race.track.id === 'snow') return drawSnowSky(ctx, race, time);
   const g = ctx.createLinearGradient(0, 0, 0, H * 0.62);
   g.addColorStop(0, '#2b1a5e'); g.addColorStop(0.35, '#7b2d8b'); g.addColorStop(0.62, '#e8507a');
   g.addColorStop(0.85, '#ff8a3d'); g.addColorStop(1, '#ffc65c');
@@ -191,6 +190,12 @@ function drawSprite(ctx, race, track, seg, s, time) {
   else if (s.type === 'balloon') drawBalloon(ctx, p, u(1.3), s.hue, time);
   else if (s.type === 'rock') drawRock(ctx, p, u(0.7 * (s.s || 1)));
   else if (s.type === 'lighthouse') drawLighthouse(ctx, p, u(2.2), time);
+  else if (s.type === 'building') drawBuilding(ctx, p, u(1.15 * (s.s || 1)), s.hue || 0);
+  else if (s.type === 'neonsign') drawNeonSign(ctx, p, u(1.1), s.text, s.hue || 320, time);
+  else if (s.type === 'lamp') drawLamp(ctx, p, u(0.34), s.hue || 190);
+  else if (s.type === 'snowpine') drawSnowPine(ctx, p, u(0.85 * (s.s || 1)));
+  else if (s.type === 'snowman') drawSnowman(ctx, p, u(0.55));
+  else if (s.type === 'cabin') drawCabin(ctx, p, u(1.7));
   ctx.restore();
 }
 function drawArch(ctx, race, p, u, s, time) {
@@ -203,12 +208,13 @@ function drawArch(ctx, race, p, u, s, time) {
   }
   const bx = p.x - roadHalf * 1.3, bw = roadHalf * 2.6, bh = u(0.42);
   const g = ctx.createLinearGradient(bx, top - bh, bx, top);
-  g.addColorStop(0, '#8e2de2'); g.addColorStop(1, '#e8507a');
+  const archCols = { sunset: ['#8e2de2', '#e8507a'], neon: ['#16225e', '#c4007d'], snow: ['#1d5f9e', '#38b6ff'] }[race.track.id];
+  g.addColorStop(0, archCols[0]); g.addColorStop(1, archCols[1]);
   ctx.fillStyle = g; rr(ctx, bx, top - bh, bw, bh, Math.min(14, bh * 0.3)); ctx.fill();
   ctx.strokeStyle = '#fff'; ctx.lineWidth = Math.max(1.5, bh * 0.05); ctx.stroke();
   ctx.fillStyle = '#fff'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
   ctx.font = `900 ${Math.max(9, bh * 0.52)}px "Trebuchet MS", sans-serif`;
-  ctx.fillText(s.type === 'arch' ? '🏁 SUNSET KART GP 🏁' : s.text, p.x, top - bh / 2 + 1);
+  ctx.fillText(s.type === 'arch' ? race.track.theme.arch : s.text, p.x, top - bh / 2 + 1);
   // chequered bunting under the banner
   const n = 16;
   for (let i = 0; i < n; i++) {
@@ -518,4 +524,182 @@ function drawSpeedLines(ctx, time) {
     ctx.lineTo(W / 2 + Math.cos(a) * r2, H / 2 + Math.sin(a) * r2 * 0.62);
     ctx.stroke();
   }
+}
+
+// ---------- Neon City / Frost Peak skies & sprites ----------
+function drawNightSky(ctx, race, time) {
+  const g = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+  g.addColorStop(0, '#03051a'); g.addColorStop(0.55, '#0a1440'); g.addColorStop(0.85, '#1b2a6e'); g.addColorStop(1, '#3a1c71');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // stars (deterministic twinkle)
+  for (let i = 0; i < 130; i++) {
+    const sx = (i * 197.3) % W, sy = (i * 89.7) % (H * 0.42);
+    ctx.globalAlpha = 0.35 + 0.65 * Math.abs(Math.sin(time * 1.5 + i * 2.1));
+    ctx.fillStyle = i % 7 === 0 ? '#9fe8ff' : '#ffffff';
+    ctx.fillRect(sx, sy, i % 11 === 0 ? 3 : 2, i % 11 === 0 ? 3 : 2);
+  }
+  ctx.globalAlpha = 1;
+  // moon with halo
+  const mx = W * 0.78 - race.skyOff * 24, my = H * 0.17;
+  const halo = ctx.createRadialGradient(mx, my, 8, mx, my, 130);
+  halo.addColorStop(0, 'rgba(190,225,255,0.55)'); halo.addColorStop(1, 'rgba(190,225,255,0)');
+  ctx.fillStyle = halo; ctx.beginPath(); ctx.arc(mx, my, 130, 0, 7); ctx.fill();
+  ctx.fillStyle = '#eef6ff'; ctx.beginPath(); ctx.arc(mx, my, 42, 0, 7); ctx.fill();
+  ctx.fillStyle = '#c9d9ee';
+  for (const [dx, dy, r] of [[-14, -8, 9], [12, 10, 7], [16, -16, 5], [-4, 18, 6]]) {
+    ctx.beginPath(); ctx.arc(mx + dx, my + dy, r, 0, 7); ctx.fill();
+  }
+  // skyline silhouette with lit windows, two parallax layers
+  skyline(ctx, race.hillOff * 30, H * 0.545, 150, '#0d1233', 1234);
+  skyline(ctx, race.hillOff * 62, H * 0.555, 105, '#070b24', 987);
+  // neon horizon glow
+  const glow = ctx.createLinearGradient(0, H * 0.46, 0, H * 0.58);
+  glow.addColorStop(0, 'rgba(255,46,166,0)'); glow.addColorStop(1, 'rgba(255,46,166,0.28)');
+  ctx.fillStyle = glow; ctx.fillRect(0, H * 0.46, W, H * 0.12);
+}
+function skyline(ctx, off, base, maxH, color, seedBase) {
+  ctx.fillStyle = color;
+  let x = -((off % 90) + 90) % 90, i = Math.floor(off / 90);
+  while (x < W + 90) {
+    const hsh = Math.sin((i + seedBase) * 127.1) * 43758.5453;
+    const frac = hsh - Math.floor(hsh);
+    const bw = 52 + frac * 58, bh = maxH * (0.35 + frac * 0.65);
+    ctx.fillRect(x, base - bh, bw, bh + 40);
+    // lit windows
+    for (let wy = base - bh + 10; wy < base - 8; wy += 15) {
+      for (let wx = x + 7; wx < x + bw - 7; wx += 13) {
+        const wh = Math.sin(wx * 12.9 + wy * 78.2 + seedBase) * 10000;
+        if (wh - Math.floor(wh) > 0.55) {
+          ctx.fillStyle = (wx + wy) % 3 < 1 ? 'rgba(255,214,120,0.9)' : 'rgba(120,230,255,0.85)';
+          ctx.fillRect(wx, wy, 6, 8);
+        }
+      }
+    }
+    ctx.fillStyle = color;
+    x += bw + 6; i++;
+  }
+}
+function drawSnowSky(ctx, race, time) {
+  const g = ctx.createLinearGradient(0, 0, 0, H * 0.62);
+  g.addColorStop(0, '#4a90d9'); g.addColorStop(0.5, '#8fc3ee'); g.addColorStop(0.85, '#d8ecfc'); g.addColorStop(1, '#f2f9ff');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  // pale winter sun
+  const sx = W * 0.2 - race.skyOff * 26, sy = H * 0.16;
+  const sg = ctx.createRadialGradient(sx, sy, 6, sx, sy, 150);
+  sg.addColorStop(0, 'rgba(255,250,220,0.95)'); sg.addColorStop(0.35, 'rgba(255,244,190,0.55)'); sg.addColorStop(1, 'rgba(255,244,190,0)');
+  ctx.fillStyle = sg; ctx.beginPath(); ctx.arc(sx, sy, 150, 0, 7); ctx.fill();
+  ctx.fillStyle = '#fffbe8'; ctx.beginPath(); ctx.arc(sx, sy, 40, 0, 7); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.85)';
+  for (let i = 0; i < 7; i++) {
+    const cx = ((i * 311 - race.skyOff * 120 - time * 6) % (W + 320) + W + 320) % (W + 320) - 160;
+    cloud(ctx, cx, 46 + (i % 3) * 44, 0.65 + (i % 3) * 0.3);
+  }
+  // snowy peaks, two layers with white caps
+  snowPeaks(ctx, race.hillOff * 26, H * 0.53, 170, '#7fa8cc', 0.9);
+  snowPeaks(ctx, race.hillOff * 55, H * 0.555, 115, '#5d86b3', 1.7);
+  // falling snow
+  ctx.fillStyle = 'rgba(255,255,255,0.9)';
+  for (let i = 0; i < 110; i++) {
+    const fx = ((i * 173.3 + Math.sin(time + i) * 22 - race.skyOff * 40) % W + W) % W;
+    const fy = (i * 97.7 + time * (34 + (i % 5) * 13)) % H;
+    ctx.beginPath(); ctx.arc(fx, fy, 1.6 + (i % 4) * 0.8, 0, 7); ctx.fill();
+  }
+}
+function snowPeaks(ctx, off, base, amp, color, freq) {
+  ctx.fillStyle = color; ctx.beginPath(); ctx.moveTo(0, base + 60);
+  const tops = [];
+  for (let x = 0; x <= W; x += 32) {
+    const y = base - Math.abs(Math.sin((x + off) * 0.004 * freq)) * amp - Math.sin((x + off) * 0.011 * freq) * amp * 0.3;
+    ctx.lineTo(x, y); tops.push([x, y]);
+  }
+  ctx.lineTo(W, base + 60); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = 'rgba(255,255,255,0.92)';
+  for (const [x, y] of tops) if (y < base - amp * 0.55) {
+    ctx.beginPath(); ctx.moveTo(x - 20, y + 24); ctx.lineTo(x, y); ctx.lineTo(x + 20, y + 24);
+    ctx.lineTo(x + 7, y + 17); ctx.lineTo(x, y + 26); ctx.lineTo(x - 8, y + 16); ctx.closePath(); ctx.fill();
+  }
+}
+function drawBuilding(ctx, p, w, hue) {
+  const h = w * (1.7 + (hue % 5) * 0.3), x = p.x - w / 2, y = p.y - h;
+  const g = ctx.createLinearGradient(x, y, x + w, y);
+  g.addColorStop(0, '#131a3d'); g.addColorStop(0.5, '#1d2652'); g.addColorStop(1, '#0d1230');
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  // neon edge trim
+  ctx.fillStyle = `hsl(${hue} 100% 62%)`;
+  ctx.fillRect(x, y, Math.max(2, w * 0.035), h); ctx.fillRect(x + w - Math.max(2, w * 0.035), y, Math.max(2, w * 0.035), h);
+  ctx.fillRect(x, y, w, Math.max(2, w * 0.035));
+  // lit windows
+  const cols = Math.max(4, Math.floor(w / 17)), rows = Math.max(6, Math.floor(h / 21));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const wh = Math.sin((r * 31 + c * 17 + hue) * 12.9898) * 43758.5453;
+    if (wh - Math.floor(wh) < 0.42) continue;
+    ctx.fillStyle = (r + c) % 4 === 0 ? 'rgba(255,120,220,0.95)' : (r + c) % 3 === 0 ? 'rgba(110,235,255,0.95)' : 'rgba(255,220,140,0.95)';
+    ctx.fillRect(x + w * (0.1 + c * 0.8 / cols), y + h * (0.06 + r * 0.88 / rows), w * 0.5 / cols, h * 0.45 / rows);
+  }
+}
+function drawNeonSign(ctx, p, w, text, hue, time) {
+  const h = w * 0.46, x = p.x - w / 2, y = p.y - h - w * 0.55;
+  ctx.fillStyle = '#23233d'; ctx.fillRect(p.x - w * 0.03, y + h, w * 0.06, w * 0.55);
+  ctx.fillStyle = 'rgba(8,10,32,0.92)'; rr(ctx, x, y, w, h, Math.min(10, h * 0.2)); ctx.fill();
+  const flicker = 0.82 + 0.18 * Math.sin(time * 9 + hue);
+  ctx.strokeStyle = `hsl(${hue} 100% ${62 * flicker + 18}%)`; ctx.lineWidth = Math.max(2, h * 0.07);
+  rr(ctx, x, y, w, h, Math.min(10, h * 0.2)); ctx.stroke();
+  ctx.fillStyle = `hsl(${hue} 100% 78%)`; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+  ctx.shadowColor = `hsl(${hue} 100% 60%)`; ctx.shadowBlur = h * 0.35;
+  ctx.font = `900 ${Math.max(8, h * 0.46)}px "Trebuchet MS", sans-serif`;
+  ctx.fillText(text, p.x, y + h / 2);
+  ctx.shadowBlur = 0;
+}
+function drawLamp(ctx, p, w, hue) {
+  const h = w * 2.6;
+  ctx.strokeStyle = '#2a2f4d'; ctx.lineWidth = Math.max(2, w * 0.09); ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x, p.y - h); ctx.stroke();
+  const glow = ctx.createRadialGradient(p.x, p.y - h, 2, p.x, p.y - h, w * 0.95);
+  glow.addColorStop(0, `hsla(${hue},100%,72%,0.7)`); glow.addColorStop(1, `hsla(${hue},100%,60%,0)`);
+  ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(p.x, p.y - h, w * 0.95, 0, 7); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); ctx.arc(p.x, p.y - h, Math.max(2, w * 0.14), 0, 7); ctx.fill();
+}
+function drawSnowPine(ctx, p, w) {
+  const h = w * 1.9;
+  ctx.fillStyle = '#5d3d22'; ctx.fillRect(p.x - w * 0.05, p.y - h * 0.16, w * 0.1, h * 0.16);
+  for (let i = 0; i < 3; i++) {
+    const tw = w * (1 - i * 0.26), ty = p.y - h * (0.12 + i * 0.3);
+    ctx.fillStyle = ['#14532d', '#166534', '#15803d'][i];
+    ctx.beginPath(); ctx.moveTo(p.x - tw / 2, ty); ctx.lineTo(p.x, ty - h * 0.42); ctx.lineTo(p.x + tw / 2, ty); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = 'rgba(255,255,255,0.92)'; // snow blanket on each tier
+    ctx.beginPath(); ctx.moveTo(p.x - tw * 0.3, ty - h * 0.17); ctx.lineTo(p.x, ty - h * 0.42); ctx.lineTo(p.x + tw * 0.3, ty - h * 0.17);
+    ctx.quadraticCurveTo(p.x, ty - h * 0.1, p.x - tw * 0.3, ty - h * 0.17); ctx.closePath(); ctx.fill();
+  }
+}
+function drawSnowman(ctx, p, w) {
+  const r1 = w * 0.42, r2 = w * 0.3, r3 = w * 0.21;
+  ctx.fillStyle = '#ffffff'; ctx.strokeStyle = '#bcd6ee'; ctx.lineWidth = Math.max(1, w * 0.02);
+  for (const [cy, r] of [[p.y - r1 * 0.85, r1], [p.y - r1 * 1.7 - r2 * 0.6, r2], [p.y - r1 * 1.7 - r2 * 1.55 - r3 * 0.5, r3]]) {
+    ctx.beginPath(); ctx.arc(p.x, cy, r, 0, 7); ctx.fill(); ctx.stroke();
+  }
+  const hy = p.y - r1 * 1.7 - r2 * 1.55 - r3 * 0.5;
+  ctx.fillStyle = '#22222e';
+  ctx.beginPath(); ctx.arc(p.x - r3 * 0.35, hy - r3 * 0.2, Math.max(1.2, w * 0.035), 0, 7);
+  ctx.arc(p.x + r3 * 0.35, hy - r3 * 0.2, Math.max(1.2, w * 0.035), 0, 7); ctx.fill();
+  ctx.fillStyle = '#ff8a3d'; // carrot nose
+  ctx.beginPath(); ctx.moveTo(p.x, hy); ctx.lineTo(p.x + r3 * 1.15, hy + r3 * 0.18); ctx.lineTo(p.x, hy + r3 * 0.34); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#e33f4e'; ctx.fillRect(p.x - r3 * 1.05, hy + r3 * 0.78, r3 * 2.1, r3 * 0.42); // scarf
+  ctx.strokeStyle = '#7a4a26'; ctx.lineWidth = Math.max(1.5, w * 0.045); ctx.lineCap = 'round';
+  const ay = p.y - r1 * 1.7 - r2 * 0.6;
+  ctx.beginPath(); ctx.moveTo(p.x - r2 * 0.8, ay); ctx.lineTo(p.x - r2 * 2.0, ay - r2 * 0.9);
+  ctx.moveTo(p.x + r2 * 0.8, ay); ctx.lineTo(p.x + r2 * 2.0, ay - r2 * 1.1); ctx.stroke();
+}
+function drawCabin(ctx, p, w) {
+  const h = w * 0.58, x = p.x - w / 2, y = p.y - h;
+  ctx.fillStyle = '#8a5a33'; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = 'rgba(70,42,18,0.55)'; ctx.lineWidth = Math.max(1, w * 0.018);
+  for (let i = 1; i < 4; i++) { ctx.beginPath(); ctx.moveTo(x, y + h * i / 4); ctx.lineTo(x + w, y + h * i / 4); ctx.stroke(); }
+  ctx.fillStyle = '#6b4423'; ctx.beginPath(); // roof
+  ctx.moveTo(x - w * 0.1, y); ctx.lineTo(p.x, y - h * 0.66); ctx.lineTo(x + w * 1.1, y); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.beginPath(); // snow on the roof
+  ctx.moveTo(x - w * 0.1, y - h * 0.04); ctx.lineTo(p.x, y - h * 0.72); ctx.lineTo(x + w * 1.1, y - h * 0.04);
+  ctx.lineTo(x + w * 0.92, y - h * 0.1); ctx.lineTo(p.x, y - h * 0.52); ctx.lineTo(x + w * 0.08, y - h * 0.1); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffd93d'; // warm windows
+  ctx.fillRect(x + w * 0.13, y + h * 0.3, w * 0.17, h * 0.3); ctx.fillRect(x + w * 0.7, y + h * 0.3, w * 0.17, h * 0.3);
+  ctx.fillStyle = '#5d3d22'; ctx.fillRect(x + w * 0.42, y + h * 0.4, w * 0.16, h * 0.6);
 }

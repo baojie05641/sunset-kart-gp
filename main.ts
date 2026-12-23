@@ -3,8 +3,10 @@
 // (/output in the grader, MAKEFUN_OUTPUT_DIR elsewhere) and writes dossier.json
 // with buildDossier from the vendored make.fun library, unchanged from the kit.
 // The game itself is plain static files: open game/index.html in desktop Chrome
-// and it plays offline — pseudo-3D kart racing, 8 karts, item crates, drifting,
-// three laps, synthesised sound, keyboard + mouse. No build step, no network.
+// and it plays offline — pseudo-3D kart racing, 12 karts, three circuits
+// (Sunset Coast, Neon City, Frost Peak), single races or a points-based Grand
+// Cup, item crates, drifting, synthesised sound, keyboard + mouse menu.
+// No build step, no network requests, no external assets.
 import { cpSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';

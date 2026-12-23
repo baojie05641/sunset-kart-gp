@@ -1,10 +1,11 @@
 <!doctype html>
-<!-- Sunset Kart GP — an original pseudo-3D kart racer. Static files only, plays offline: canvas, keyboard + mouse, 8 karts, items, drifting, 3 laps. -->
+<!-- Sunset Kart GP — an original pseudo-3D kart racer. Static files only, plays offline: canvas, keyboard + mouse, 12 karts, 3 circuits, single race or Grand Cup, items, drifting. -->
 <html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sunset Kart GP</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🏎️</text></svg>">
 <style>
   html, body { margin: 0; padding: 0; background: #1b1035; height: 100%; overflow: hidden;
     font-family: "Trebuchet MS", "Segoe UI", system-ui, sans-serif; }
@@ -18,11 +19,14 @@
     box-shadow: 0 6px 0 #b33e0e, 0 12px 24px rgba(0,0,0,.4); transition: transform .08s, box-shadow .08s; }
   .btn:hover { transform: translateY(-2px) scale(1.03); }
   .btn:active { transform: translateY(3px); box-shadow: 0 2px 0 #b33e0e, 0 6px 14px rgba(0,0,0,.4); }
-  #startBtn { left: 50%; top: 68%; transform: translateX(-50%); font-size: clamp(18px, 3.2vw, 34px);
-    padding: .55em 1.6em; }
+  #startBtn { left: 50%; top: 76.5%; transform: translateX(-50%); font-size: clamp(17px, 2.9vw, 31px);
+    padding: .5em 1.5em; white-space: nowrap; }
   #startBtn:hover { transform: translateX(-50%) translateY(-2px) scale(1.03); }
-  #againBtn { left: 50%; top: 80%; transform: translateX(-50%); font-size: clamp(15px, 2.4vw, 26px);
-    padding: .5em 1.4em; display: none; }
+  #againBtn { left: 50%; top: 86%; transform: translateX(-50%); font-size: clamp(15px, 2.4vw, 26px);
+    padding: .5em 1.4em; display: none; white-space: nowrap; }
+  #menuBtn { left: 22px; bottom: 18px; font-size: clamp(13px, 1.8vw, 19px); padding: .45em 1.1em;
+    display: none; background: rgba(20,12,48,.72); box-shadow: 0 4px 0 rgba(0,0,0,.45);
+    border: 2px solid rgba(255,255,255,.4); }
   #againBtn:hover { transform: translateX(-50%) translateY(-2px) scale(1.03); }
   #muteBtn { right: 14px; top: 12px; width: 44px; height: 44px; font-size: 20px; padding: 0;
     background: rgba(20,12,48,.55); box-shadow: none; border: 2px solid rgba(255,255,255,.35); }
@@ -34,6 +38,7 @@
     <canvas id="cv" width="1280" height="720"></canvas>
     <button id="startBtn" class="btn">🏁 START RACE</button>
     <button id="againBtn" class="btn">↻ RACE AGAIN</button>
+    <button id="menuBtn" class="btn">☰ MENU</button>
     <button id="muteBtn" class="btn" title="Mute (M)">🔊</button>
   </div>
 </div>

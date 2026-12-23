@@ -1,5 +1,5 @@
-// race.js — the race itself: 8-kart grid start, countdown, player physics with drifting and mini-turbos, seven AI rivals with rubber-banding and items of their own, crates/coins/boost pads, oil slicks, homing bubbles, lap counting, positions and the finish.
-import { SEG, PLAYER_Z, MAX_SPEED, ACCEL, BRAKE, DECEL, OFFROAD_DECEL, OFFROAD_LIMIT, CENTRIFUGAL, TOTAL_LAPS, RACERS, KART_W, clamp, overlap } from './config.js';
+// race.js — the race itself: 12-kart grid start on any of the three circuits, countdown, player physics with drifting and mini-turbos, eleven AI rivals with rubber-banding and items of their own, crates/coins/boost pads, oil slicks, homing bubbles, lap counting, positions and the finish (cup points are scored in main.js).
+import { SEG, PLAYER_Z, MAX_SPEED, ACCEL, BRAKE, DECEL, OFFROAD_DECEL, OFFROAD_LIMIT, CENTRIFUGAL, TOTAL_LAPS, RACERS, PLAYER, KART_W, clamp, overlap } from './config.js';
 
 export class Race {
   constructor(track, onEvent) {
@@ -8,15 +8,17 @@ export class Race {
     this.reset();
   }
   get line() { return this.track.startSeg * SEG; }
+  setTrack(track) { this.track = track; this.reset(); }
   reset() {
     const t = this.track;
     t.crates.forEach(c => c.taken = 0);
     t.coins.forEach(c => c.taken = 0);
     this.mode = 'title';            // title | countdown | race | finished
+    this.laps = this.laps || TOTAL_LAPS;
     this.countT = 0; this.lastCount = 4;
     this.raceTime = 0; this.lapTime = 0; this.bestLap = null; this.lastLap = null;
-    this.playerDist = this.line - 4200;
-    this.playerX = 0.45; this.speed = 0; this.steerVis = 0;
+    this.playerDist = this.line - 6600;   // back of the 12-kart grid
+    this.playerX = 0.48; this.speed = 0; this.steerVis = 0;
     this.item = null; this.roulette = 0; this.tripleLeft = 0;
     this.boostT = 0; this.shieldT = 0; this.spinT = 0; this.coins = 0;
     this.driftDir = 0; this.driftCharge = 0;
@@ -24,16 +26,16 @@ export class Race {
     this.message = null; this.messageT = 0;
     this.finishedAt = null; this.results = null; this.paused = false;
     this.skyOff = 0; this.hillOff = 0; this.shake = 0;
-    // Seven rivals on the grid ahead of you, two abreast.
-    this.karts = RACERS.slice(0, 7).map((def, i) => {
-      const row = Math.floor(i / 2), col = i % 2;
+    // Eleven rivals on the grid ahead of you, two abreast, quickest on pole.
+    this.karts = RACERS.filter(r => !r.player).map((def, i) => {
+      const slot = i + 1, row = Math.floor(slot / 2), col = slot % 2;
       return {
-        def, dist: this.line - 4200 + 900 + row * 950 + (col ? 0 : 220),
-        x: col ? 0.48 : -0.48, speed: 0, lane: col ? 0.48 : -0.48, laneT: 1 + i * 0.7,
+        def, dist: this.line - 6600 + row * 950 + (col ? 220 : 0),
+        x: col ? -0.48 : 0.48, speed: 0, lane: col ? -0.48 : 0.48, laneT: 1 + i * 0.7,
         spinT: 0, boostT: 0, shieldT: 0, itemT: 6 + i * 2.3, wobble: i * 1.7, finishedAt: null,
       };
     });
-    this.position = 8; this.prevPosition = 8;
+    this.position = RACERS.length; this.prevPosition = RACERS.length;
   }
   get positionZ() { // camera base position, wrapped into the lap
     const L = this.track.trackLength;
@@ -44,15 +46,15 @@ export class Race {
     const z = ((dist % L) + L) % L;
     return this.track.segments[Math.floor(z / SEG) % this.track.N];
   }
-  get lap() { return clamp(Math.floor((this.playerDist - this.line) / this.track.trackLength) + 1, 1, TOTAL_LAPS); }
+  get lap() { return clamp(Math.floor((this.playerDist - this.line) / this.track.trackLength) + 1, 1, this.laps); }
   say(text, color = '#fff') { this.message = text; this.messageT = 2.2; this.messageColor = color; }
 
-  startCountdown() { this.reset(); this.mode = 'countdown'; this.countT = 3.6; this.lastCount = 4; }
+  startCountdown(laps = TOTAL_LAPS) { this.laps = laps; this.reset(); this.mode = 'countdown'; this.countT = 3.6; this.lastCount = 4; }
 
   grantItem() {
-    const behind = this.position; // 1 = leading … 8 = last: worse spot, better luck
-    const table = behind <= 2 ? ['oil', 'shield', 'turbo', 'oil']
-      : behind <= 5 ? ['turbo', 'bubble', 'shield', 'oil', 'turbo']
+    const behind = this.position; // 1 = leading … 12 = last: worse spot, better luck
+    const table = behind <= 3 ? ['oil', 'shield', 'turbo', 'oil']
+      : behind <= 8 ? ['turbo', 'bubble', 'shield', 'oil', 'turbo']
       : ['triple', 'bubble', 'turbo', 'triple', 'shield'];
     this.item = table[(Math.random() * table.length) | 0];
     if (this.item === 'triple') this.tripleLeft = 3;
@@ -155,10 +157,10 @@ export class Race {
       if (this.lap > prevLap) {
         this.lastLap = this.lapTime; this.lapTime = 0;
         if (!this.bestLap || this.lastLap < this.bestLap) this.bestLap = this.lastLap;
-        this.say(this.lap === TOTAL_LAPS ? '🏁 FINAL LAP!' : `LAP ${this.lap}!`, '#ffd93d');
+        this.say(this.lap === this.laps ? '🏁 FINAL LAP!' : `LAP ${this.lap}!`, '#ffd93d');
         this.onEvent('pickup');
       }
-      if (this.playerDist >= this.line + TOTAL_LAPS * this.track.trackLength) this.finish();
+      if (this.playerDist >= this.line + this.laps * this.track.trackLength) this.finish();
     }
     void prevDist;
 
@@ -199,7 +201,7 @@ export class Race {
         else if (r < 0.72) k.boostT = 1.8;
         else k.shieldT = 8;
       }
-      if (k.finishedAt == null && k.dist >= this.line + TOTAL_LAPS * this.track.trackLength) k.finishedAt = this.raceTime;
+      if (k.finishedAt == null && k.dist >= this.line + this.laps * this.track.trackLength) k.finishedAt = this.raceTime;
       // bumping into the player
       if (Math.abs(k.dist - this.playerDist) < 520 && overlap(this.playerX, KART_W, k.x, KART_W, 0.8)) {
         if (this.speed > k.speed) { this.speed = k.speed * 0.96; this.shake = Math.max(this.shake, 0.18); this.onEvent('hit'); }
@@ -271,10 +273,10 @@ export class Race {
 
   finish() {
     this.mode = 'finished'; this.finishedAt = this.raceTime;
-    const rows = [{ name: 'YOU', color: RACERS[7].color, time: this.raceTime, dist: this.playerDist, player: true }];
+    const rows = [{ name: 'YOU', color: PLAYER.color, dark: PLAYER.dark, time: this.raceTime, dist: this.playerDist, player: true }];
     for (const k of this.karts) {
-      const remain = this.line + TOTAL_LAPS * this.track.trackLength - k.dist;
-      rows.push({ name: k.def.name, color: k.def.color, time: k.finishedAt ?? (this.raceTime + Math.max(0, remain) / (MAX_SPEED * 0.82)), dist: k.dist });
+      const remain = this.line + this.laps * this.track.trackLength - k.dist;
+      rows.push({ name: k.def.name, color: k.def.color, dark: k.def.dark, time: k.finishedAt ?? (this.raceTime + Math.max(0, remain) / (MAX_SPEED * 0.82)), dist: k.dist });
     }
     rows.sort((a, b) => a.time - b.time);
     this.results = rows;
